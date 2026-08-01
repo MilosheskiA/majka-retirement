@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>20 Apr 2028</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="20 Apr 2028">
+<meta name="theme-color" content="#63b8f5">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-180.png">
+<link rel="manifest" href="./manifest.json">
+<style>
+  :root {
+    --border: #ffd600;
+    --red: #f02929;
+    --pink: #ff73b3;
+    --paper: #ffee85;
+    --ink: #332c14;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+
+  body { background: #63b8f5; }
+
+  /* The sky. Both stops are rolled fresh on every launch by script. */
+  #sky {
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(to bottom, #a8dcff 0%, #7ec4f7 55%, #3f9dee 100%);
+  }
+
+  #app {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding:
+      calc(env(safe-area-inset-top) + 12px)
+      calc(env(safe-area-inset-right) + 16px)
+      calc(env(safe-area-inset-bottom) + 12px)
+      calc(env(safe-area-inset-left) + 16px);
+  }
+
+  .band {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 10px;
+    border: 2px solid var(--border);
+    border-radius: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .value {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: #fff;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+    white-space: nowrap;
+  }
+
+  #months { color: var(--red); }
+  #days { color: var(--pink); }
+
+  .clock {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  /* The colon breathes once a second, like a clock. */
+  #colon { animation: blink 0.5s ease-in-out infinite alternate; }
+  @keyframes blink {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  .caption {
+    font-weight: 600;
+    color: #fff;
+    letter-spacing: 0.22em;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+    white-space: nowrap;
+  }
+
+  /* A paper note pinned somewhere on the months or days frame. */
+  #note {
+    position: fixed;
+    background: var(--paper);
+    color: var(--ink);
+    font-style: italic;
+    line-height: 1.2;
+    border-radius: 3px;
+    padding: 8px;
+    overflow: hidden;
+    box-shadow: 2px 4px 6px rgba(0, 0, 0, 0.3);
+  }
+  #note.hidden { display: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    #colon { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<div id="sky"></div>
+
+<div id="app">
+  <section class="band" id="band-months">
+    <div class="value" id="months">0</div>
+    <div class="caption" id="caption-months">MONTHS</div>
+  </section>
+
+  <section class="band" id="band-days">
+    <div class="value" id="days">0</div>
+    <div class="caption" id="caption-days">DAYS</div>
+  </section>
+
+  <section class="band" id="band-time">
+    <div class="clock">
+      <span class="value" id="hours">00</span>
+      <span class="value" id="colon">:</span>
+      <span class="value" id="minutes">00</span>
+    </div>
+    <div class="caption" id="caption-time">HOURS&nbsp;&nbsp;&nbsp;MINUTES</div>
+  </section>
+</div>
+
+<div id="note"></div>
+
+<script src="./messages.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // 20 April 2028, local time.
+  const TARGET = new Date(2028, 3, 20, 0, 0, 0, 0);
+
+  const el = {
+    sky: document.getElementById('sky'),
+    app: document.getElementById('app'),
+    months: document.getElementById('months'),
+    days: document.getElementById('days'),
+    hours: document.getElementById('hours'),
+    minutes: document.getElementById('minutes'),
+    colon: document.getElementById('colon'),
+    note: document.getElementById('note'),
+    bands: {
+      months: document.getElementById('band-months'),
+      days: document.getElementById('band-days')
+    },
+    captions: [
+      document.getElementById('caption-months'),
+      document.getElementById('caption-days'),
+      document.getElementById('caption-time')
+    ]
+  };
+
+  // ---- Sky -----------------------------------------------------------------
+
+  // Hue stays inside the blue the sky actually is; the rolls only move it
+  // between a pale noon and a vivid azure.
+  function paintSky() {
+    const tint = Math.random();
+    const depth = Math.random();
+
+    const topHue = 0.545 + 0.030 * tint;
+    const bottomHue = topHue + 0.010 + 0.012 * depth;
+
+    const top = hsb(topHue, 0.22 + 0.14 * tint, 1.0);
+    const middle = hsb(topHue + 0.008, 0.40 + 0.14 * tint + 0.06 * depth, 0.99);
+    const bottom = hsb(bottomHue, 0.56 + 0.12 * tint + 0.14 * depth, 0.96 - 0.06 * depth);
+
+    el.sky.style.background =
+      'linear-gradient(to bottom, ' + top + ' 0%, ' + middle + ' 55%, ' + bottom + ' 100%)';
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', top);
+  }
+
+  /// Hue/saturation/brightness in 0...1, the way the native app describes colour.
+  function hsb(h, s, b) {
+    const i = Math.floor(h * 6);
+    const f = h * 6 - i;
+    const p = b * (1 - s);
+    const q = b * (1 - f * s);
+    const t = b * (1 - (1 - f) * s);
+    let r, g, bl;
+    switch (i % 6) {
+      case 0: r = b; g = t; bl = p; break;
+      case 1: r = q; g = b; bl = p; break;
+      case 2: r = p; g = b; bl = t; break;
+      case 3: r = p; g = q; bl = b; break;
+      case 4: r = t; g = p; bl = b; break;
+      default: r = b; g = p; bl = q; break;
+    }
+    const to255 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255);
+    return 'rgb(' + to255(r) + ',' + to255(g) + ',' + to255(bl) + ')';
+  }
+
+  // ---- Countdown -----------------------------------------------------------
+
+  function addMonths(date, count) {
+    const day = date.getDate();
+    const shifted = new Date(date.getTime());
+    shifted.setDate(1);
+    shifted.setMonth(shifted.getMonth() + count);
+    const lastDay = new Date(shifted.getFullYear(), shifted.getMonth() + 1, 0).getDate();
+    shifted.setDate(Math.min(day, lastDay));
+    return shifted;
+  }
+
+  /// Whole calendar months first, then the leftover days, hours and minutes —
+  /// the same breakdown Calendar.dateComponents gives on iOS.
+  function remaining(now) {
+    if (now >= TARGET) return { months: 0, days: 0, hours: 0, minutes: 0 };
+
+    let months = 0;
+    while (addMonths(now, months + 1) <= TARGET) months++;
+
+    let rest = TARGET - addMonths(now, months);
+    const days = Math.floor(rest / 86400000);
+    rest -= days * 86400000;
+    const hours = Math.floor(rest / 3600000);
+    rest -= hours * 3600000;
+    const minutes = Math.floor(rest / 60000);
+
+    return { months: months, days: days, hours: hours, minutes: minutes };
+  }
+
+  function tick() {
+    const left = remaining(new Date());
+    el.months.textContent = String(left.months);
+    el.days.textContent = String(left.days);
+    el.hours.textContent = String(left.hours).padStart(2, '0');
+    el.minutes.textContent = String(left.minutes).padStart(2, '0');
+  }
+
+  // ---- Type scale ----------------------------------------------------------
+
+  // Digits scale with the screen so everything fits in one non-scrolling view.
+  function scaleType() {
+    const width = el.app.clientWidth;
+    const height = el.app.clientHeight;
+    const band = height / 3;
+    const value = Math.max(28, Math.min(band * 0.66, width * 0.30));
+    const caption = Math.max(12, value * 0.19);
+
+    // On short, wide screens the months size would outgrow its band and push the
+    // caption onto the border, so cap every number at the room actually left.
+    const room = Math.max(28, el.bands.months.clientHeight - 20 - caption * 1.25 - 4);
+
+    el.months.style.fontSize = Math.min(value * 1.25, room) + 'px';
+    el.days.style.fontSize = Math.min(value * 0.82, room) + 'px';
+    [el.hours, el.minutes, el.colon].forEach((node) => {
+      node.style.fontSize = Math.min(value * 0.66 - 2, room) + 'px';
+    });
+    el.captions.forEach((node) => { node.style.fontSize = caption + 'px'; });
+  }
+
+  // ---- Sticky note ---------------------------------------------------------
+
+  // Rolled once per launch and then held, so resizing never moves the note.
+  const placement = (function () {
+    const side = Math.random() < 0.5 ? 'left' : 'right';
+    return {
+      band: Math.random() < 0.5 ? 'months' : 'days',
+      side: side,
+      slot: Math.random() < 0.5 ? 'upper' : 'lower',
+      angle: (side === 'left' ? -5 : 5) + (Math.random() * 3 - 1.5)
+    };
+  })();
+
+  const BLEED = 3;      // how far the paper laps over the yellow border
+  const CLEAR = 8;      // clearance kept from the digits and caption
+  const MIN_W = 70, MAX_W = 220;
+  const MIN_H = 70, MAX_H = 150;
+
+  function placeNote() {
+    const band = el.bands[placement.band].getBoundingClientRect();
+    const value = el.bands[placement.band].querySelector('.value').getBoundingClientRect();
+    const caption = el.bands[placement.band].querySelector('.caption').getBoundingClientRect();
+    const content = {
+      left: Math.min(value.left, caption.left),
+      right: Math.max(value.right, caption.right),
+      top: Math.min(value.top, caption.top),
+      bottom: Math.max(value.bottom, caption.bottom)
+    };
+
+    const candidates = [gutterRect(band, content), cornerRect(band, content)]
+      .filter(Boolean)
+      .sort((a, b) => roominess(b) - roominess(a));
+
+    const rect = candidates[0];
+    if (!rect || rect.width < 44 || rect.height < 32) {
+      el.note.classList.add('hidden');
+      return;
+    }
+
+    el.note.classList.remove('hidden');
+    el.note.style.left = rect.left + 'px';
+    el.note.style.top = rect.top + 'px';
+    el.note.style.width = rect.width + 'px';
+    el.note.style.height = rect.height + 'px';
+    el.note.style.transform = 'rotate(' + placement.angle + 'deg)';
+    fitNoteText();
+  }
+
+  /// The empty gutter beside the horizontally centred digits.
+  function gutterRect(band, content) {
+    const width = placement.side === 'left'
+      ? (content.left - CLEAR) - (band.left - BLEED)
+      : (band.right + BLEED) - (content.right + CLEAR);
+    if (width < MIN_W) return null;
+
+    const w = clamp(width, MIN_W, MAX_W);
+    const h = clamp(band.height * 0.46, MIN_H, Math.min(MAX_H, band.height));
+    return anchor(band, w, h);
+  }
+
+  /// Fallback for when wide digits pinch the gutter: a shallower card
+  /// in the strip above or below them.
+  function cornerRect(band, content) {
+    const height = placement.slot === 'upper'
+      ? (content.top - CLEAR) - (band.top - BLEED)
+      : (band.bottom + BLEED) - (content.bottom + CLEAR);
+    if (height < 40) return null;
+
+    const w = clamp(band.width * 0.52, MIN_W, MAX_W);
+    const h = clamp(height, 40, MAX_H);
+    return anchor(band, w, h);
+  }
+
+  function anchor(band, w, h) {
+    const left = placement.side === 'left'
+      ? band.left - BLEED
+      : band.right + BLEED - w;
+    const top = placement.slot === 'upper'
+      ? band.top - BLEED
+      : band.bottom + BLEED - h;
+    return { left: left, top: top, width: w, height: h };
+  }
+
+  function roominess(rect) {
+    return Math.min(rect.width / MIN_W, rect.height / MIN_H);
+  }
+
+  function clamp(value, low, high) {
+    return Math.max(low, Math.min(high, value));
+  }
+
+  /// Largest size that still lets the whole sentence fit on the paper.
+  function fitNoteText() {
+    for (let size = 15; size >= 8; size -= 0.5) {
+      el.note.style.fontSize = size + 'px';
+      if (el.note.scrollHeight <= el.note.clientHeight) return;
+    }
+  }
+
+  // ---- Boot ----------------------------------------------------------------
+
+  function relayout() {
+    scaleType();
+    placeNote();
+  }
+
+  paintSky();
+  el.note.textContent = MESSAGES[Math.floor(Math.random() * MESSAGES.length)];
+  tick();
+  relayout();
+
+  setInterval(tick, 1000);
+  window.addEventListener('resize', relayout);
+  window.addEventListener('orientationchange', () => setTimeout(relayout, 250));
+  // Coming back from the background: the clock may be minutes stale.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js'));
+  }
+})();
+</script>
+</body>
+</html>
